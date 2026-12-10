@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-brand-50: #fef2f2;
+  --color-brand-100: #fee2e2;
+  --color-brand-200: #fecaca;
+  --color-brand-300: #fca5a5;
+  --color-brand-400: #f87171;
+  --color-brand-500: #ef4444;
+  --color-brand-600: #dc2626;
+  --color-brand-700: #b91c1c;
+  --color-brand-800: #991b1b;
+  --color-brand-900: #7f1d1d;
+  --color-carbon-950: #090b0f;
+  --color-carbon-900: #111318;
+  --color-carbon-800: #1b1f27;
+  --color-carbon-700: #272c37;
+}
+
+:root {
+  --ease-spring: cubic-bezier(.2, 1.4, .4, 1);
+  --ease-pit: cubic-bezier(.2, .9, .3, 1);
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-slate-100 text-slate-900; }
+  ::selection { @apply bg-brand-100 text-brand-900; }
+  input[type="number"]::-webkit-inner-spin-button { opacity: .4; }
+}
+
+@layer components {
+  .input {
+    @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs
+      transition-all duration-150
+      placeholder:text-slate-400 focus:border-brand-600 focus:bg-slate-50/70 focus:ring-3 focus:ring-brand-600/15 focus:outline-none
+      disabled:bg-slate-100 disabled:text-slate-500;
+  }
+  .label { @apply mb-1 block text-xs font-semibold tracking-wide text-slate-600 uppercase; }
+  .card { @apply rounded-xl border border-slate-200/90 bg-white shadow-xs transition-shadow duration-200; }
+  .pit-card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-xs;
+    transition: transform .22s var(--ease-pit), box-shadow .22s var(--ease-pit), border-color .2s ease;
+  }
+  .pit-card:hover {
+    transform: translateY(-3px);
+    @apply border-brand-300 shadow-md;
+  }
+  .pit-card:active {
+    transform: translateY(0) scale(.99);
+  }
+  .table-base { @apply w-full text-left text-sm; }
+  .table-base thead th { @apply border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-[11px] font-bold tracking-wider text-slate-500 uppercase; }
+  .table-base tbody td { @apply border-b border-slate-100 px-4 py-3 align-middle transition-colors; }
+  .table-base tbody tr { transition: background-color .15s ease; }
+  .table-base tbody tr:hover td { @apply bg-brand-50/40; }
+  .table-base tbody tr:last-child td { @apply border-b-0; }
+}
+
+/* Textura fibra de carbono y bandera a cuadros */
+.carbon-bg {
+  background-color: #0d1016;
+  background-image:
+    radial-gradient(circle at 80% 20%, rgba(220, 38, 38, 0.22), transparent 45%),
+    radial-gradient(circle at 15% 85%, rgba(239, 68, 68, 0.14), transparent 40%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 8px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.02) 0 2px, transparent 2px 8px);
+}
+
+.checkered-strip {
+  background-image: conic-gradient(#111318 90deg, #ffffff 90deg 180deg, #111318 180deg 270deg, #ffffff 270deg);
+  background-size: 14px 14px;
+}
+
+.checkered-strip-sm {
+  background-image: conic-gradient(#111318 90deg, #f8fafc 90deg 180deg, #111318 180deg 270deg, #f8fafc 270deg);
+  background-size: 10px 10px;
+}
+
+/* Borde inferior dentado tipo orden de servicio impresa */
+.workorder-slip {
+  --tooth: 14px;
+  -webkit-mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 10px) no-repeat,
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) 10px repeat-x;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 10px) no-repeat,
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) 10px repeat-x;
+}
+
+/* Animaciones físicas estilo Comanda adaptadas al taller */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-in { animation: fade-in .22s var(--ease-pit); }
+
+@keyframes workorder-print {
+  from { transform: translateY(-96%); }
+  to { transform: translateY(0); }
+}
+.animate-print {
+  animation: workorder-print .68s steps(14, end) backwards;
+}
+
+@keyframes tag-hang {
+  0% { opacity: 0; transform: translateY(-56px) rotate(-6deg); }
+  70% { opacity: 1; transform: translateY(4px) rotate(2.2deg); }
+  100% { opacity: 1; transform: translateY(0) rotate(0); }
+}
+.animate-tag {
+  transform-origin: 50% 0;
+  animation: tag-hang .55s var(--ease-pit) backwards;
+}
+
+@keyframes wheel-serve {
+  from { opacity: 0; transform: translateX(35%) rotate(-220deg) scale(.86); }
+  to { opacity: 1; transform: translateX(0) rotate(0deg) scale(1); }
+}
+.animate-wheel {
+  animation: wheel-serve .9s var(--ease-pit) backwards;
+}
+
+/* Llaveros / etiquetas colgadas del taller */
+.key-tag {
+  transform-origin: 50% 0;
+  transition: transform .24s var(--ease-pit), box-shadow .24s var(--ease-pit), border-color .2s ease;
+}
+.key-tag:hover,
+.key-tag:focus-visible {
+  transform: rotate(-2.8deg) translateY(7px);
+  @apply border-brand-500 shadow-lg outline-none;
+}
+.key-tag:nth-child(2n):hover,
+.key-tag:nth-child(2n):focus-visible {
+  transform: rotate(2.8deg) translateY(7px);
+}
+.key-tag:active {
+  transform: translateY(13px) scale(.98) !important;
+}
+
+/* Segmentos de la llanta/disco de freno interactivo */
+.wheel-spoke {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform .34s var(--ease-spring), filter .25s ease, opacity .25s ease;
+}
+
+/* Input estilo ficha de taller al enfocar */
+.slip-input {
+  @apply w-full border-0 border-b-2 border-slate-200 bg-transparent px-2 py-2.5 text-sm font-medium text-slate-900 transition-all duration-150 placeholder:text-slate-400 focus:border-brand-600 focus:bg-slate-50 focus:outline-none;
+  box-shadow: 0 0 0 transparent;
+}
+.slip-input:focus {
+  box-shadow: 0 2px 0 #dc2626;
+}
+
+/* Consola Cockpit oscura y botón Engine Start */
+.cockpit-bezel {
+  background: linear-gradient(160deg, #1d222d 0%, #10131a 55%, #090b0f 100%);
+  box-shadow:
+    0 28px 65px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.cockpit-field {
+  transition: border-color .2s ease, box-shadow .22s var(--ease-pit), background-color .2s ease;
+}
+.cockpit-field:focus-within {
+  border-color: #ef4444;
+  background-color: rgba(15, 18, 25, 0.95);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.2), 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.gear-btn {
+  transition: transform .24s var(--ease-spring), border-color .2s ease, background-color .2s ease, box-shadow .2s ease;
+}
+.gear-btn:hover,
+.gear-btn:focus-visible {
+  transform: translateY(-4px);
+  outline: none;
+}
+.gear-btn:active {
+  transform: translateY(1px) scale(.97);
+}
+
+@keyframes ignition-ring {
+  0%, 100% { box-shadow: 0 0 18px rgba(220, 38, 38, 0.38), inset 0 2px 6px rgba(255, 255, 255, 0.28); }
+  50% { box-shadow: 0 0 32px rgba(239, 68, 68, 0.68), inset 0 2px 8px rgba(255, 255, 255, 0.4); }
+}
+
+.engine-start-btn {
+  background: radial-gradient(circle at 35% 28%, #f87171 0%, #dc2626 42%, #7f1d1d 100%);
+  animation: ignition-ring 2.6s ease-in-out infinite;
+  transition: transform .22s var(--ease-spring), filter .2s ease;
+}
+.engine-start-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+  filter: brightness(1.08);
+}
+.engine-start-btn:active:not(:disabled) {
+  transform: scale(.95);
+}
+
+.scrollbar-thin { scrollbar-width: thin; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

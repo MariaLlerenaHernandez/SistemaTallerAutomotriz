@@ -1,0 +1,7 @@
+.env
+*.exe
+/backend/uploads/
+/uploads/
+*.log
+/frontend/node_modules/
+/frontend/dist/

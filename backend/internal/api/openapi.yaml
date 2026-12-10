@@ -1,0 +1,219 @@
+openapi: 3.0.3
+info:
+  title: SIGO-Taller · API REST de Órdenes de Servicio Técnico Automotriz
+  version: 1.0.0
+  description: >
+    Backend modular en Go + PostgreSQL para gestión integral de órdenes de servicio técnico de vehículos,
+    flujo de estados, presupuestos con aprobación OTP, inventario de repuestos (Kardex), facturación, caja ciega y auditoría.
+servers:
+  - url: http://localhost:8080
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+security:
+  - bearerAuth: []
+paths:
+  /api/health:
+    get:
+      summary: Estado del servicio y base de datos
+      security: []
+      responses:
+        '200':
+          description: Servicio operativo
+  /api/auth/login:
+    post:
+      summary: Iniciar sesión (JWT + soporte MFA)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: admin@sigotaller.com }
+                password: { type: string, example: Taller2026! }
+      responses:
+        '200':
+          description: Token JWT emitido
+  /api/customers:
+    get:
+      summary: Listar clientes
+      responses:
+        '200': { description: Lista de clientes }
+    post:
+      summary: Registrar cliente
+      responses:
+        '201': { description: Cliente creado }
+  /api/vehicles:
+    get:
+      summary: Listar vehículos con alertas críticas
+      responses:
+        '200': { description: Lista de vehículos }
+    post:
+      summary: Registrar vehículo
+      responses:
+        '201': { description: Vehículo creado }
+  /api/orders:
+    get:
+      summary: Listar órdenes de servicio técnico
+      responses:
+        '200': { description: Lista de órdenes }
+    post:
+      summary: Crear orden de ingreso al taller (valida choque de bahía RN-03)
+      responses:
+        '201': { description: Orden creada en estado ingresado }
+  /api/orders/{id}:
+    get:
+      summary: Detalle completo de orden con historial de estados
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Orden encontrada }
+  /api/orders/{id}/status:
+    post:
+      summary: Avanzar estado en la máquina de flujo de trabajo
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [ingresado, en_diagnostico, presupuesto_enviado, aprobado, en_reparacion, control_calidad, listo_entrega, entregado, cancelado]
+                note: { type: string }
+                exit_mileage: { type: integer }
+      responses:
+        '200': { description: Estado actualizado }
+        '409': { description: Transición no permitida }
+  /api/orders/{id}/notes:
+    get:
+      summary: Listar notas técnicas de la orden
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Notas técnicas }
+    post:
+      summary: Registrar nota técnica de diagnóstico o reparación
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Nota creada }
+  /api/notes/{id}/sign:
+    post:
+      summary: Firmar nota técnica con SHA-256 (la vuelve inmutable, RN-01)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Nota firmada }
+  /api/orders/{id}/quotes:
+    get:
+      summary: Listar presupuestos de la orden
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Presupuestos }
+    post:
+      summary: Crear presupuesto con mano de obra y repuestos
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Presupuesto creado }
+  /api/quotes/{id}/approve:
+    post:
+      summary: Aprobar presupuesto (total o parcial, presencial u OTP)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Presupuesto aprobado }
+  /api/quote-items/{id}/complete:
+    post:
+      summary: Completar ítem y descontar repuestos del inventario (Kardex)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Ítem completado }
+  /api/parts:
+    get:
+      summary: Listar repuestos y stock por sucursal
+      responses:
+        '200': { description: Repuestos }
+    post:
+      summary: Crear repuesto en catálogo
+      responses:
+        '201': { description: Repuesto creado }
+  /api/parts/{id}/movements:
+    post:
+      summary: Registrar movimiento de inventario (entrada, salida, traslado)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Movimiento registrado }
+  /api/cash/open:
+    post:
+      summary: Abrir sesión de caja
+      responses:
+        '201': { description: Caja abierta }
+  /api/cash/close:
+    post:
+      summary: Cierre de caja ciego (calcula teórico y diferencia, RN-02)
+      responses:
+        '200': { description: Caja cerrada }
+  /api/invoices:
+    get:
+      summary: Listar facturas
+      responses:
+        '200': { description: Facturas }
+    post:
+      summary: Emitir factura con clave de acceso Módulo 11 y pagos mixtos
+      responses:
+        '201': { description: Factura emitida }
+  /api/reports/dashboard:
+    get:
+      summary: Indicadores operativos del taller
+      responses:
+        '200': { description: Resumen operativo }
+  /api/audit:
+    get:
+      summary: Consultar log de auditoría inmutable
+      responses:
+        '200': { description: Registros de auditoría }
