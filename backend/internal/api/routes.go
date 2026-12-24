@@ -2,6 +2,7 @@ package api
 
 import (
 	_ "embed"
+	"fmt"
 	"net/http"
 )
 
@@ -26,12 +27,22 @@ func (s *Server) routes() {
 	// Salud y documentación
 	s.mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if err := s.db.Ping(r.Context()); err != nil {
-			w.WriteHeader(503)
-			_, _ = w.Write([]byte(`{"status":"db_down"}`))
-			return
+		redisState := "off"
+		if s.bus != nil && s.bus.Enabled() {
+			redisState = "up"
+			if err := s.bus.Ping(r.Context()); err != nil {
+				redisState = "down"
+			}
 		}
-		_, _ = w.Write([]byte(`{"status":"ok","service":"sigo-taller-api","version":"1.2.0"}`))
+		body := fmt.Sprintf(`{"status":"ok","service":"sigo-taller-api","version":"1.3.0","redis":"%s"}`, redisState)
+		if s.db != nil {
+			if err := s.db.Ping(r.Context()); err != nil {
+				w.WriteHeader(503)
+				_, _ = w.Write([]byte(`{"status":"db_down"}`))
+				return
+			}
+		}
+		_, _ = w.Write([]byte(body))
 	})
 	s.mux.HandleFunc("GET /api/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
@@ -43,6 +54,7 @@ func (s *Server) routes() {
 	})
 
 	// Autenticación y MFA (RNF-05)
+	h("GET /api/tenants", s.listTenants, public(), entity("tenant"))
 	h("POST /api/auth/login", s.login, public(), entity("auth"))
 	h("POST /api/auth/mfa/verify", s.loginMFA, public(), entity("auth"))
 	h("GET /api/auth/me", s.me)

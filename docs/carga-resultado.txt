@@ -1,0 +1,11 @@
+SIGO-Taller · prueba de carga en proceso
+Fecha: 2026-12-23
+Comando: go test -count=1 -v -run TestCargaSalud ./internal/api/
+Objetivo: GET /api/health, 16 trabajadores x 50 peticiones (800), sin red ni PostgreSQL.
+
+requests=800 errors=0 elapsed=3ms rps=304507 p50_us=0.0 p95_us=0.0 p99_us=523.7
+PASS
+
+Nota: p50/p95 caen bajo la resolución del reloj de Windows en httptest (mismo proceso).
+p99 ≈ 0.52 ms. Errores: 0.
+Contra el API en Docker: go run ./cmd/loadtest -url http://localhost:8080/api/health -n 400 -c 20

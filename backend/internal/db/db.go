@@ -24,6 +24,9 @@ var seedSQL string
 //go:embed sql/03_upgrades.sql
 var upgradesSQL string
 
+//go:embed sql/04_tenancy.sql
+var tenancySQL string
+
 // ErrNotFound se devuelve cuando una consulta de una sola fila no encuentra resultados.
 var ErrNotFound = errors.New("registro no encontrado")
 
@@ -87,6 +90,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, seedUsers func(ctx context
 func Upgrade(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := pool.Exec(ctx, upgradesSQL); err != nil {
 		return fmt.Errorf("migraciones: %w", err)
+	}
+	if _, err := pool.Exec(ctx, tenancySQL); err != nil {
+		return fmt.Errorf("multi-tenant: %w", err)
 	}
 	return nil
 }

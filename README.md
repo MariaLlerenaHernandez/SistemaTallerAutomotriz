@@ -16,6 +16,7 @@ backend/
     ├── security/                 # bcrypt, JWT HS256, MFA TOTP (RFC 6238), AES-256-GCM, SHA-256
     │   ├── security.go
     │   └── security_test.go
+    ├── bus/                      # Redis: caché de catálogo/dashboard y cola sigo:notify
     ├── db/                       # Pool pgx, migraciones embebidas y normalización JSON
     │   ├── db.go
     │   └── sql/
@@ -74,6 +75,20 @@ docker compose up --build
 - **Aplicación Web (React + nginx):** `http://localhost:8081`
 - **API Health:** `http://localhost:8080/api/health`
 - **Swagger UI (OpenAPI 3.0):** `http://localhost:8080/api/docs`
+- **Redis 7** (servicio `redis` en Compose): caché de catálogos y del tablero (`X-Cache: HIT|MISS`) y cola `sigo:notify`. El worker de la API saca los mensajes y envía la notificación; el request HTTP solo encola. Sin `REDIS_URL` la API envía en línea.
+
+### 4. Prueba de carga
+En proceso (no requiere Redis ni PostgreSQL):
+```bash
+cd backend
+go test -v -run TestCargaSalud ./internal/api/
+```
+Contra el API levantado:
+```bash
+cd backend
+go run ./cmd/loadtest -url http://localhost:8080/api/health -n 400 -c 20
+```
+El resultado de la corrida en proceso está en `docs/carga-resultado.txt`.
 
 ### 3. Cuentas de Demostración (contraseña: `Taller2026!`)
 | Rol | Correo |

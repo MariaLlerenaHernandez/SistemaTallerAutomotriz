@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"sigo-taller/internal/api"
+	"sigo-taller/internal/bus"
 	"sigo-taller/internal/db"
 	"sigo-taller/internal/security"
 )
@@ -103,6 +104,16 @@ func main() {
 	}
 	notifier := api.NewGatewayNotifier(smtpCfg)
 
+	rdb := bus.Open(env("REDIS_URL", ""))
+	if rdb.Enabled() {
+		if err := rdb.Ping(ctx); err != nil {
+			slog.Warn("redis no disponible; la API sigue sin caché ni cola", "err", err)
+			rdb = bus.Open("")
+		} else {
+			slog.Info("redis listo", "cache", "catalogo,dashboard", "cola", "sigo:notify")
+		}
+	}
+
 	srv := api.New(pool, api.Config{
 		JWTSecret:     []byte(secret),
 		TokenTTL:      8 * time.Hour,
@@ -111,12 +122,14 @@ func main() {
 		StaticDir:     env("STATIC_DIR", ""),
 		Location:      loc,
 		Notifier:      notifier,
+		Bus:           rdb,
 	}, cipher)
 	if err := srv.LoadSettings(ctx); err != nil {
 		slog.Error("configuración", "err", err)
 		os.Exit(1)
 	}
 	srv.StartFollowUpWorker(ctx)
+	srv.StartNotifyWorker(ctx)
 
 	httpSrv := &http.Server{
 		Addr:              ":" + env("PORT", "8080"),

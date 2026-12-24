@@ -58,11 +58,14 @@ func ValidatePasswordPolicy(pw string) error {
 // ---------------------------------------------------------------------- JWT
 
 type Claims struct {
-	UserID int64  `json:"uid"`
-	Email  string `json:"email"`
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	MFA    bool   `json:"mfa"`
+	UserID     int64  `json:"uid"`
+	Email      string `json:"email"`
+	Name       string `json:"name"`
+	Role       string `json:"role"`
+	MFA        bool   `json:"mfa"`
+	TenantID   int64  `json:"tid"`
+	TenantSlug string `json:"tslug,omitempty"`
+	TenantName string `json:"tname,omitempty"`
 	jwt.RegisteredClaims
 }
 

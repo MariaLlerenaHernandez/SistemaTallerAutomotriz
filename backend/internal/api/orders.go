@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"sigo-taller/internal/bus"
 	"sigo-taller/internal/db"
 	"sigo-taller/internal/domain"
 	"sigo-taller/internal/security"
@@ -364,7 +365,7 @@ func (s *Server) updateTechNote(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	lockHours := s.settings.Int("nota_bloqueo_horas", 24)
+	lockHours := s.settings.Int(c.User.TenantID, "nota_bloqueo_horas", 24)
 	if !domain.NoteEditable(note["created_at"].(time.Time), note["signed"] == true, lockHours, time.Now()) {
 		return conflict("La nota técnica ya está firmada o superó el plazo de edición; cree una adenda")
 	}
@@ -430,16 +431,15 @@ func (s *Server) notifyCustomer(ctx context.Context, customer map[string]any, or
 	if recipient == "" {
 		return
 	}
-	provider, ref, err := s.notifier.Send(ctx, channel, recipient, subject, message)
-	status := "enviado"
-	if err != nil {
-		status = "fallido"
-		ref = truncate("ERROR: "+err.Error(), 240)
+	tid, _ := db.TenantID(ctx)
+	job := bus.NotifyJob{
+		TenantID: tid, CustomerID: i64(customer["id"]), OrderID: i64(orderID),
+		Channel: channel, Kind: kind, Recipient: recipient, Subject: subject, Message: message,
 	}
-	_, _ = s.db.Exec(ctx, `
-		INSERT INTO notifications (customer_id, order_id, channel, kind, recipient, message, status, provider, provider_ref)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		customer["id"], orderID, channel, kind, recipient, message, status, provider, ref)
+	if s.enqueueNotify(ctx, job) {
+		return
+	}
+	s.deliverNotify(ctx, job)
 }
 
 func (s *Server) notifyOrder(ctx context.Context, orderID int64, kind string) error {
@@ -451,7 +451,8 @@ func (s *Server) notifyOrder(ctx context.Context, orderID int64, kind string) er
 	if err != nil {
 		return err
 	}
-	taller := s.settings.Get("taller_nombre")
+	tid, _ := db.TenantID(ctx)
+	taller := s.settings.Get(tid, "taller_nombre")
 	var msg string
 	switch kind {
 	case "ingreso":
@@ -473,22 +474,33 @@ func (s *Server) notifyOrder(ctx context.Context, orderID int64, kind string) er
 }
 
 func (s *Server) RunFollowUps(ctx context.Context) (int, error) {
-	if !s.settings.Bool("recordatorios_activos") {
+	if s.db == nil {
 		return 0, nil
 	}
-	rows, err := db.Rows(ctx, s.db, `
-		SELECT id FROM service_orders
-		 WHERE status = 'listo_entrega' AND NOT reminder_sent
-		   AND updated_at <= now() - interval '2 hours'`)
+	tenants, err := db.Rows(db.WithoutTenant(ctx), s.db, `SELECT id FROM tenants WHERE active`)
 	if err != nil {
 		return 0, err
 	}
 	sent := 0
-	for _, r := range rows {
-		id := i64(r["id"])
-		if err := s.notifyOrder(ctx, id, domain.StatusListoEntrega); err == nil {
-			_, _ = s.db.Exec(ctx, `UPDATE service_orders SET reminder_sent = TRUE WHERE id = $1`, id)
-			sent++
+	for _, t := range tenants {
+		tid := i64(t["id"])
+		if !s.settings.Bool(tid, "recordatorios_activos") {
+			continue
+		}
+		tctx := db.WithTenant(ctx, tid)
+		rows, err := db.Rows(tctx, s.db, `
+			SELECT id FROM service_orders
+			 WHERE status = 'listo_entrega' AND NOT reminder_sent
+			   AND updated_at <= now() - interval '2 hours'`)
+		if err != nil {
+			return sent, err
+		}
+		for _, r := range rows {
+			id := i64(r["id"])
+			if err := s.notifyOrder(tctx, id, domain.StatusListoEntrega); err == nil {
+				_, _ = s.db.Exec(tctx, `UPDATE service_orders SET reminder_sent = TRUE WHERE id = $1`, id)
+				sent++
+			}
 		}
 	}
 	return sent, nil

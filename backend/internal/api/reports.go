@@ -20,30 +20,32 @@ func (c *Ctx) rangeOrMonth() (string, string) {
 }
 
 func (s *Server) dashboard(c *Ctx) error {
-	byStatus, err := db.Rows(c.Context(), s.db, `
+	return s.serveCached(c, cacheKey(c.Context(), "dash", "home"), 20*time.Second, func() (any, error) {
+		byStatus, err := db.Rows(c.Context(), s.db, `
 		SELECT status, COUNT(*) AS total FROM service_orders GROUP BY status ORDER BY total DESC`)
-	if err != nil {
-		return err
-	}
-	lowStock, err := db.Rows(c.Context(), s.db, `
+		if err != nil {
+			return nil, err
+		}
+		lowStock, err := db.Rows(c.Context(), s.db, `
 		SELECT p.id, p.sku, p.name, p.min_stock, COALESCE(SUM(bs.quantity),0) AS current_stock
 		  FROM parts p LEFT JOIN branch_stock bs ON bs.part_id = p.id
 		 WHERE p.active GROUP BY p.id HAVING COALESCE(SUM(bs.quantity),0) <= p.min_stock`)
-	if err != nil {
-		return err
-	}
-	totals, err := db.Row(c.Context(), s.db, `
+		if err != nil {
+			return nil, err
+		}
+		totals, err := db.Row(c.Context(), s.db, `
 		SELECT (SELECT COUNT(*) FROM customers WHERE active) AS customers,
 		       (SELECT COUNT(*) FROM vehicles WHERE active) AS vehicles,
 		       (SELECT COUNT(*) FROM service_orders WHERE status NOT IN ('entregado','cancelado')) AS active_orders,
 		       (SELECT COALESCE(SUM(total),0) FROM invoices WHERE status <> 'anulada' AND issued_at >= date_trunc('month', now())) AS month_revenue`)
-	if err != nil {
-		return err
-	}
-	return c.OK(map[string]any{
-		"totals":           totals,
-		"orders_by_status": byStatus,
-		"low_stock_parts":  lowStock,
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"totals":           totals,
+			"orders_by_status": byStatus,
+			"low_stock_parts":  lowStock,
+		}, nil
 	})
 }
 

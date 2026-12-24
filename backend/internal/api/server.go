@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"sigo-taller/internal/bus"
 	"sigo-taller/internal/db"
 	"sigo-taller/internal/security"
 )
@@ -40,10 +41,11 @@ type Config struct {
 	StaticDir     string
 	Location      *time.Location
 	Notifier      Notifier
+	Bus           *bus.Bus
 }
 
 type Server struct {
-	db        *pgxpool.Pool
+	db        *db.Scoped
 	cfg       Config
 	files     *security.FileCipher
 	settings  *settingsCache
@@ -51,11 +53,16 @@ type Server struct {
 	notifier  Notifier
 	mux       *http.ServeMux
 	telemetry *telemetry
+	bus       *bus.Bus
 }
 
 func New(pool *pgxpool.Pool, cfg Config, files *security.FileCipher) *Server {
+	var scoped *db.Scoped
+	if pool != nil {
+		scoped = db.NewScoped(pool)
+	}
 	s := &Server{
-		db:        pool,
+		db:        scoped,
 		cfg:       cfg,
 		files:     files,
 		settings:  &settingsCache{},
@@ -63,6 +70,7 @@ func New(pool *pgxpool.Pool, cfg Config, files *security.FileCipher) *Server {
 		notifier:  SimulatedNotifier{},
 		mux:       http.NewServeMux(),
 		telemetry: newTelemetry(),
+		bus:       cfg.Bus,
 	}
 	if cfg.Notifier != nil {
 		s.notifier = cfg.Notifier
@@ -248,13 +256,13 @@ type routeOpts struct {
 
 type opt func(*routeOpts)
 
-func roles(r ...string) opt            { return func(o *routeOpts) { o.roles = r } }
-func entity(e string) opt              { return func(o *routeOpts) { o.entity = e } }
-func auditRead() opt                   { return func(o *routeOpts) { o.auditRead = true } }
-func public() opt                      { return func(o *routeOpts) { o.public = true } }
-func technical() opt                   { return func(o *routeOpts) { o.technical = true } }
-func sensitive(e string) []opt         { return []opt{entity(e), auditRead(), technical()} }
-func with(base []opt, o ...opt) []opt  { return append(append([]opt{}, base...), o...) }
+func roles(r ...string) opt           { return func(o *routeOpts) { o.roles = r } }
+func entity(e string) opt             { return func(o *routeOpts) { o.entity = e } }
+func auditRead() opt                  { return func(o *routeOpts) { o.auditRead = true } }
+func public() opt                     { return func(o *routeOpts) { o.public = true } }
+func technical() opt                  { return func(o *routeOpts) { o.technical = true } }
+func sensitive(e string) []opt        { return []opt{entity(e), auditRead(), technical()} }
+func with(base []opt, o ...opt) []opt { return append(append([]opt{}, base...), o...) }
 
 // handle registra una ruta aplicando autenticación JWT, RBAC, MFA y auditoría.
 func (s *Server) handle(pattern string, h HandlerFunc, opts ...opt) {
@@ -275,12 +283,19 @@ func (s *Server) handle(pattern string, h HandlerFunc, opts ...opt) {
 				return
 			}
 			c.User = claims
+			if claims.TenantID > 0 {
+				c.R = r.WithContext(db.WithTenant(r.Context(), claims.TenantID))
+			}
+			if s.db != nil && claims.TenantID <= 0 {
+				_ = c.JSON(401, &HTTPError{Message: "Sesión sin empresa. Vuelva a iniciar sesión.", Reason: "tenant_required"})
+				return
+			}
 			if !c.Is(o.roles...) {
 				s.audit(c, o, method, "DENIED", 403)
 				_ = c.JSON(403, &HTTPError{Message: "Su rol no tiene permiso para esta operación", Reason: "forbidden"})
 				return
 			}
-			if (o.technical || isFinancial(path)) && s.settings.Bool("mfa_obligatorio") && !claims.MFA {
+			if (o.technical || isFinancial(path)) && s.settings.Bool(claims.TenantID, "mfa_obligatorio") && !claims.MFA {
 				_ = c.JSON(403, &HTTPError{Message: "Debe activar y validar MFA para acceder a esta información", Reason: "mfa_required"})
 				return
 			}
@@ -362,7 +377,7 @@ func (s *Server) audit(c *Ctx, o routeOpts, method, forced string, status int) {
 	if c.User != nil {
 		uid, email, role = c.User.UserID, c.User.Email, c.User.Role
 	}
-	_, err := s.db.Exec(context.Background(), `
+	_, err := s.db.Exec(c.Context(), `
 		INSERT INTO audit_log (user_id, user_email, role, action, entity, entity_id, vehicle_id, ip, user_agent, method, path, status, details)
 		VALUES ($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,0),$8,$9,$10,$11,$12,$13)`,
 		uid, email, role, action, o.entity, entityID, vehicleID, c.IP(), truncate(c.R.UserAgent(), 250),
@@ -472,41 +487,66 @@ func (s *Server) cors(next http.Handler) http.Handler {
 type settingsCache struct {
 	mu   sync.RWMutex
 	vals map[string]string
+	by   map[int64]map[string]string
 }
 
 func (s *Server) LoadSettings(ctx context.Context) error {
-	rows, err := db.Rows(ctx, s.db, `SELECT key, value FROM settings`)
+	rows, err := db.Rows(db.WithoutTenant(ctx), s.db, `SELECT tenant_id, key, value FROM settings`)
 	if err != nil {
 		return err
 	}
-	m := map[string]string{}
+	by := map[int64]map[string]string{}
 	for _, r := range rows {
-		m[r["key"].(string)] = r["value"].(string)
+		tid := i64(r["tenant_id"])
+		if by[tid] == nil {
+			by[tid] = map[string]string{}
+		}
+		by[tid][str(r["key"])] = str(r["value"])
 	}
 	s.settings.mu.Lock()
-	s.settings.vals = m
+	s.settings.by = by
 	s.settings.mu.Unlock()
 	return nil
 }
 
-func (sc *settingsCache) Get(k string) string {
+func (sc *settingsCache) raw(tenant int64, k string) (string, bool) {
 	sc.mu.RLock()
 	defer sc.mu.RUnlock()
-	return sc.vals[k]
+	if len(sc.by) > 0 {
+		if m := sc.by[tenant]; m != nil {
+			v, ok := m[k]
+			return v, ok
+		}
+		return "", false
+	}
+	v, ok := sc.vals[k]
+	return v, ok
 }
 
-func (sc *settingsCache) Bool(k string) bool { return sc.Get(k) == "true" }
+func (sc *settingsCache) Get(tenant int64, k string) string {
+	v, _ := sc.raw(tenant, k)
+	return v
+}
 
-func (sc *settingsCache) Float(k string, def float64) float64 {
-	if v, err := strconv.ParseFloat(sc.Get(k), 64); err == nil {
-		return v
+func (sc *settingsCache) Bool(tenant int64, k string) bool {
+	v, ok := sc.raw(tenant, k)
+	return ok && v == "true"
+}
+
+func (sc *settingsCache) Float(tenant int64, k string, def float64) float64 {
+	if v, ok := sc.raw(tenant, k); ok {
+		if n, err := strconv.ParseFloat(v, 64); err == nil {
+			return n
+		}
 	}
 	return def
 }
 
-func (sc *settingsCache) Int(k string, def int) int {
-	if v, err := strconv.Atoi(sc.Get(k)); err == nil {
-		return v
+func (sc *settingsCache) Int(tenant int64, k string, def int) int {
+	if v, ok := sc.raw(tenant, k); ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
 	}
 	return def
 }

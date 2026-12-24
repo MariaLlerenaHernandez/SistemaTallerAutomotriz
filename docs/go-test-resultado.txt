@@ -1,0 +1,12 @@
+SIGO-Taller · go test
+Fecha: 2026-12-23
+Comando: go test -count=1 -timeout 180s ./internal/domain/ ./internal/security/ ./internal/api/ ./internal/bus/
+
+ok  	sigo-taller/internal/domain	1.089s
+ok  	sigo-taller/internal/security	1.614s
+ok  	sigo-taller/internal/api	0.263s
+?   	sigo-taller/internal/bus	[no test files]
+
+Carga (misma sesión): go test -count=1 -v -run TestCargaSalud ./internal/api/
+requests=800 errors=0 elapsed=3ms rps=304507 p50_us=0.0 p95_us=0.0 p99_us=523.7
+PASS

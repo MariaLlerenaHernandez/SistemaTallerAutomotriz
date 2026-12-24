@@ -42,13 +42,39 @@ func SeedUsers(demoPassword string) func(ctx context.Context, tx pgx.Tx) error {
 }
 
 type loginReq struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	TenantSlug string `json:"tenant_slug"`
+}
+
+func (s *Server) listTenants(c *Ctx) error {
+	rows, err := db.Rows(c.Context(), s.db, `SELECT id, slug, name FROM tenants WHERE active ORDER BY name`)
+	if err != nil {
+		return err
+	}
+	return c.OK(rows)
+}
+
+func (s *Server) bindTenant(c *Ctx, slug string) (map[string]any, error) {
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if slug == "" {
+		slug = "autotech"
+	}
+	t, err := db.Row(db.WithoutTenant(c.Context()), s.db, `SELECT id, slug, name, active FROM tenants WHERE slug = $1`, slug)
+	if err != nil {
+		return nil, &HTTPError{Code: 401, Message: "Empresa no registrada"}
+	}
+	if t["active"] != true {
+		return nil, &HTTPError{Code: 403, Message: "La empresa está desactivada"}
+	}
+	c.R = c.R.WithContext(db.WithTenant(c.Context(), i64(t["id"])))
+	return t, nil
 }
 
 func (s *Server) issueSession(c *Ctx, u map[string]any, mfa bool) error {
 	claims := security.Claims{
 		UserID: i64(u["id"]), Email: str(u["email"]), Name: str(u["full_name"]), Role: str(u["role"]), MFA: mfa,
+		TenantID: i64(u["tenant_id"]), TenantSlug: str(u["tenant_slug"]), TenantName: str(u["tenant_name"]),
 	}
 	token, err := security.IssueToken(s.cfg.JWTSecret, claims, s.cfg.TokenTTL)
 	if err != nil {
@@ -65,6 +91,7 @@ func publicUser(u map[string]any, mfa bool) map[string]any {
 	return map[string]any{
 		"id": u["id"], "email": u["email"], "full_name": u["full_name"], "role": u["role"],
 		"specialty": u["specialty"], "color": u["color"], "mfa_enabled": u["mfa_enabled"], "mfa_verified": mfa,
+		"tenant_id": u["tenant_id"], "tenant_slug": u["tenant_slug"], "tenant_name": u["tenant_name"],
 	}
 }
 
@@ -74,7 +101,11 @@ func (s *Server) login(c *Ctx) error {
 		return err
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
-	key := email + "|" + c.IP()
+	tenant, err := s.bindTenant(c, req.TenantSlug)
+	if err != nil {
+		return err
+	}
+	key := str(tenant["slug"]) + "|" + email + "|" + c.IP()
 	if s.limiter.blocked(key) {
 		return &HTTPError{Code: 429, Message: "Demasiados intentos fallidos. Intente nuevamente en 15 minutos."}
 	}
@@ -88,8 +119,13 @@ func (s *Server) login(c *Ctx) error {
 		return &HTTPError{Code: 401, Message: "Correo o contraseña incorrectos"}
 	}
 	s.limiter.reset(key)
+	u["tenant_slug"] = tenant["slug"]
+	u["tenant_name"] = tenant["name"]
 	if u["mfa_enabled"] == true {
-		pending, err := security.IssueToken(s.cfg.JWTSecret, security.Claims{UserID: i64(u["id"]), Email: email, Role: "mfa_pending"}, 5*time.Minute)
+		pending, err := security.IssueToken(s.cfg.JWTSecret, security.Claims{
+			UserID: i64(u["id"]), Email: email, Role: "mfa_pending",
+			TenantID: i64(tenant["id"]), TenantSlug: str(tenant["slug"]), TenantName: str(tenant["name"]),
+		}, 5*time.Minute)
 		if err != nil {
 			return err
 		}
@@ -107,9 +143,10 @@ func (s *Server) loginMFA(c *Ctx) error {
 		return err
 	}
 	claims, err := security.ParseToken(s.cfg.JWTSecret, req.Token)
-	if err != nil || claims.Role != "mfa_pending" {
+	if err != nil || claims.Role != "mfa_pending" || claims.TenantID <= 0 {
 		return &HTTPError{Code: 401, Message: "La verificación expiró. Inicie sesión nuevamente."}
 	}
+	c.R = c.R.WithContext(db.WithTenant(c.Context(), claims.TenantID))
 	key := "mfa|" + claims.Email
 	if s.limiter.blocked(key) {
 		return &HTTPError{Code: 429, Message: "Demasiados códigos inválidos. Intente más tarde."}
@@ -123,6 +160,8 @@ func (s *Server) loginMFA(c *Ctx) error {
 		return &HTTPError{Code: 401, Message: "Código de verificación incorrecto"}
 	}
 	s.limiter.reset(key)
+	u["tenant_slug"] = claims.TenantSlug
+	u["tenant_name"] = claims.TenantName
 	return s.issueSession(c, u, true)
 }
 
@@ -131,6 +170,8 @@ func (s *Server) me(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	u["tenant_slug"] = c.User.TenantSlug
+	u["tenant_name"] = c.User.TenantName
 	return c.OK(publicUser(u, c.User.MFA))
 }
 
@@ -212,7 +253,7 @@ func (s *Server) mfaDisable(c *Ctx) error {
 	if !security.CheckPassword(str(u["password_hash"]), req.Password) {
 		return badRequest("Contraseña incorrecta")
 	}
-	if s.settings.Bool("mfa_obligatorio") && c.User.Role != RoleAdmin {
+	if s.settings.Bool(c.User.TenantID, "mfa_obligatorio") && c.User.Role != RoleAdmin {
 		return forbidden("La política del taller exige MFA; no puede desactivarlo")
 	}
 	if _, err := s.db.Exec(c.Context(), `UPDATE users SET mfa_enabled = FALSE, mfa_secret = NULL WHERE id = $1`, c.User.UserID); err != nil {

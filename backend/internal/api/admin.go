@@ -134,10 +134,10 @@ func (s *Server) resetUserPassword(c *Ctx) error {
 
 func (s *Server) getPublicSettings(c *Ctx) error {
 	return c.OK(map[string]any{
-		"taller_nombre":           s.settings.Get("taller_nombre"),
-		"taller_iva":              s.settings.Float("taller_iva", 15),
-		"descuento_max_sin_admin": s.settings.Float("descuento_max_sin_admin", 10),
-		"mfa_obligatorio":         s.settings.Bool("mfa_obligatorio"),
+		"taller_nombre":           s.settings.Get(c.User.TenantID, "taller_nombre"),
+		"taller_iva":              s.settings.Float(c.User.TenantID, "taller_iva", 15),
+		"descuento_max_sin_admin": s.settings.Float(c.User.TenantID, "descuento_max_sin_admin", 10),
+		"mfa_obligatorio":         s.settings.Bool(c.User.TenantID, "mfa_obligatorio"),
 	})
 }
 
@@ -173,35 +173,21 @@ func (s *Server) updateSettings(c *Ctx) error {
 
 func (s *Server) listCatalog(c *Ctx) error {
 	name := c.R.PathValue("name")
-	switch name {
-	case "branches":
-		rows, err := db.Rows(c.Context(), s.db, `SELECT * FROM branches ORDER BY id`)
-		if err != nil {
-			return err
-		}
-		return c.OK(rows)
-	case "bays":
-		rows, err := db.Rows(c.Context(), s.db, `
+	return s.serveCached(c, cacheKey(c.Context(), "cat", name), time.Minute, func() (any, error) {
+		switch name {
+		case "branches":
+			return db.Rows(c.Context(), s.db, `SELECT * FROM branches ORDER BY id`)
+		case "bays":
+			return db.Rows(c.Context(), s.db, `
 			SELECT b.*, br.name AS branch_name FROM bays b JOIN branches br ON br.id = b.branch_id ORDER BY b.id`)
-		if err != nil {
-			return err
+		case "insurers":
+			return db.Rows(c.Context(), s.db, `SELECT * FROM insurers ORDER BY id`)
+		case "services":
+			return db.Rows(c.Context(), s.db, `SELECT * FROM service_catalog ORDER BY category, name`)
+		default:
+			return nil, notFound("Catálogo desconocido")
 		}
-		return c.OK(rows)
-	case "insurers":
-		rows, err := db.Rows(c.Context(), s.db, `SELECT * FROM insurers ORDER BY id`)
-		if err != nil {
-			return err
-		}
-		return c.OK(rows)
-	case "services":
-		rows, err := db.Rows(c.Context(), s.db, `SELECT * FROM service_catalog ORDER BY category, name`)
-		if err != nil {
-			return err
-		}
-		return c.OK(rows)
-	default:
-		return notFound("Catálogo desconocido")
-	}
+	})
 }
 
 func (s *Server) saveCatalog(c *Ctx) error {
@@ -297,6 +283,7 @@ func (s *Server) saveCatalog(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	s.dropCatalogCache(c.Context(), name)
 	return c.OK(row)
 }
 

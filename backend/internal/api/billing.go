@@ -103,7 +103,7 @@ func (s *Server) createInvoice(c *Ctx) error {
 	if req.BranchID <= 0 {
 		req.BranchID = 1
 	}
-	taxRate := s.settings.Float("taller_iva", 15)
+	taxRate := s.settings.Float(c.User.TenantID, "taller_iva", 15)
 	if req.TaxRate != nil {
 		taxRate = *req.TaxRate
 	}
@@ -130,7 +130,7 @@ func (s *Server) createInvoice(c *Ctx) error {
 			return err
 		}
 		invNum := fmt.Sprintf("001-001-%09d", seq)
-		accKey := domain.AccessKey(time.Now(), s.settings.Get("taller_ruc"), "001", "001", seq, 1, security.RandomDigits(8))
+		accKey := domain.AccessKey(time.Now(), s.settings.Get(c.User.TenantID, "taller_ruc"), "001", "001", seq, 1, security.RandomDigits(8))
 		sessID, _ := s.openSessionID(c.Context(), q, c.User.UserID)
 		var cashArg any
 		if sessID > 0 {

@@ -19,14 +19,28 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    container_name: sigo-taller-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build: ./backend
     container_name: sigo-taller-api
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgres://sigo:sigo_taller_2026@db:5432/sigo_taller?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-cambie-este-secreto-en-produccion-sigo-taller-2026}
       FILE_ENCRYPTION_KEY: ${FILE_ENCRYPTION_KEY:-clave-aes-256-de-archivos-taller-sigo}
       APP_TIMEZONE: America/Guayaquil

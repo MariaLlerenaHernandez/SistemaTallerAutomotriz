@@ -86,7 +86,7 @@ type quoteItemReq struct {
 }
 
 func (s *Server) checkDiscount(c *Ctx, pct float64) error {
-	maxPct := s.settings.Float("descuento_max_sin_admin", 10)
+	maxPct := s.settings.Float(c.User.TenantID, "descuento_max_sin_admin", 10)
 	if domain.DiscountNeedsAuthorization(pct, maxPct, c.User.Role) {
 		return forbidden(fmt.Sprintf("Un descuento mayor al %.0f%% requiere autorización de administrador", maxPct))
 	}
