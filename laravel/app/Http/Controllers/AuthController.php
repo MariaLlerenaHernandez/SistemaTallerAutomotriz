@@ -21,7 +21,7 @@ class AuthController
         abort_unless($user && Hash::check($d['password'], $user->password), 401, 'Credenciales incorrectas');
 
         return [
-            'token' => $user->createToken('api', ['*'], now()->addHours(8))->plainTextToken,
+            'token' => $user->createToken('api', ['*'], now()->addHours(config('sanctum.horas')))->plainTextToken,
             'usuario' => $user,
             'tenant' => $tenant->only('slug', 'nombre'),
         ];

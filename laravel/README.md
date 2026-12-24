@@ -22,7 +22,7 @@ Solo `web` publica un puerto. Volúmenes: `pg_data`, `redis_data`, `app_data` (P
 
 ```bash
 git clone <URL>
-cd <carpeta-del-repositorio>/laravel
+cd <carpeta-del-repositorio>
 cp .env.example .env          # en PowerShell: copy .env.example .env
 docker compose up -d --build
 docker compose ps             # esperar a que estén healthy
