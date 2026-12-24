@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+vendor/
+bootstrap/cache/*.php
+storage/logs/*.log
+storage/app/.app_key
