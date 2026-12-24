@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+vendor
+node_modules
+docs
+*.md
+compose.yaml
+Dockerfile
+storage/logs/*
+storage/app/.app_key
+storage/app/private/pdfs
+storage/framework/cache/data/*
+storage/framework/views/*.php
+bootstrap/cache/*.php

@@ -1,0 +1,96 @@
+name: sigo-laravel
+
+x-reinicio: &reinicio
+  restart: unless-stopped
+  env_file: .env
+
+services:
+  web:
+    <<: *reinicio
+    build: { context: ., target: web }
+    ports:
+      - "${WEB_PORT:-8000}:8080"
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [publica, interna]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    <<: *reinicio
+    build: { context: ., target: runtime }
+    image: sigo-laravel-app:local
+    expose: ["9000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [interna]
+    volumes:
+      - app_data:/var/www/html/storage/app
+    healthcheck:
+      test: ["CMD-SHELL", "SCRIPT_NAME=/index.php SCRIPT_FILENAME=/var/www/html/public/index.php REQUEST_URI=/up REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -qi 'Application up'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    <<: *reinicio
+    image: sigo-laravel-app:local
+    pull_policy: never
+    command: ["php", "artisan", "queue:work", "redis", "--tries=3", "--max-time=3600"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      api: { condition: service_healthy }
+    networks: [interna]
+    volumes:
+      - app_data:/var/www/html/storage/app
+
+  db:
+    <<: *reinicio
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:?}
+      POSTGRES_USER: ${DB_USERNAME:?}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    expose: ["5432"]
+    networks: [interna]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *reinicio
+    image: redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    expose: ["6379"]
+    networks: [interna]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  publica:
+    driver: bridge
+  interna:
+    driver: bridge
+    internal: true
+
+volumes:
+  pg_data:
+  redis_data:
+  app_data:
