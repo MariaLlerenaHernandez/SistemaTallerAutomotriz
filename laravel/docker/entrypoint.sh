@@ -1,15 +1,10 @@
 #!/bin/sh
 set -e
 
-# Si no se define APP_KEY, se genera una vez y se guarda en el volumen compartido.
+# APP_KEY se inyecta desde .env; sin ella no se arranca.
 if [ -z "$APP_KEY" ]; then
-    llave=storage/app/.app_key
-    if [ ! -s "$llave" ]; then
-        umask 077
-        echo "base64:$(head -c 32 /dev/urandom | base64)" > "$llave"
-    fi
-    APP_KEY="$(cat "$llave")"
-    export APP_KEY
+    echo "ERROR: define APP_KEY en el archivo .env" >&2
+    exit 1
 fi
 
 php artisan config:cache

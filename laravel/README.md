@@ -1,35 +1,70 @@
 # SIGO-Taller · API Laravel multitenant
 
-Órdenes de servicio ("pedidos") para varios talleres. Laravel 13, Sanctum, PostgreSQL 16, Redis 7, colas para correo y PDF.
+Órdenes de servicio ("pedidos") para varios talleres. Laravel 13, Sanctum, PostgreSQL 16, Redis 7 y colas para correo y PDF.
 
-## Arquitectura de red
+## Arquitectura de red y puertos
 
 ```mermaid
 flowchart LR
-  H[Host] -- ":8000" --> W[web · Nginx]
-  subgraph interna["red bridge interna (sin salida)"]
-    W -- ":9000" --> A[api · PHP-FPM]
-    A --> P[(db :5432)]
-    A --> R[(redis :6379)]
-    K[worker] --> R
-    K --> P
-  end
+    host["Host / navegador"]
+
+    subgraph publica["Red publica (bridge)"]
+        web["web: Nginx :8080"]
+    end
+
+    subgraph interna["Red interna (bridge, internal)"]
+        api["api: PHP-FPM :9000"]
+        worker["worker: queue:work"]
+        db[("db: PostgreSQL :5432")]
+        redis[("redis: Redis :6379")]
+    end
+
+    host -->|"puerto 8000"| web
+    web -->|"FastCGI 9000"| api
+    api --> db
+    api --> redis
+    worker --> db
+    worker --> redis
+
+    db --- pg[/"volumen pg_data"/]
+    redis --- rd[/"volumen redis_data"/]
+    api --- app[/"volumen app_data"/]
+    worker --- app
 ```
 
-Solo `web` publica un puerto. Volúmenes: `pg_data`, `redis_data`, `app_data` (PDF y APP_KEY).
+Solo `web` publica un puerto al host (también está conectado a la red interna). Volúmenes: `pg_data`, `redis_data` y `app_data` (PDF).
 
 ## Despliegue en una máquina limpia
 
+Requisitos: Git y Docker con Docker Compose.
+
+1. Clonar y crear el archivo de variables:
+
 ```bash
-git clone <URL>
-cd <carpeta-del-repositorio>/laravel
-cp .env.example .env          # en PowerShell: copy .env.example .env
+git clone https://github.com/MariaLlerenaHernandez/SistemaTallerAutomotriz.git
+cd SistemaTallerAutomotriz/laravel
+cp .env.example .env
+```
+
+2. Generar la clave de la aplicación:
+
+```bash
+docker run --rm php:8.3-cli-alpine php -r "echo 'base64:'.base64_encode(random_bytes(32)).PHP_EOL;"
+```
+
+3. Editar `.env`: pegar la clave en `APP_KEY=` y cambiar `DB_PASSWORD`, `REDIS_PASSWORD` y `DEMO_PASSWORD`.
+
+4. Levantar y probar:
+
+```bash
 docker compose up -d --build
-docker compose ps             # esperar a que estén healthy
+docker compose ps
 docker compose exec api php scripts/e2e.php
 ```
 
-## Verificaciones (capturas)
+Esperar a que los servicios estén `healthy` antes de la prueba (`worker` puede tardar unos segundos).
+
+## Verificaciones
 
 ```bash
 docker compose ps
@@ -40,14 +75,14 @@ docker compose exec worker sh -c "whoami; id"
 docker compose exec api php artisan migrate:status
 ```
 
-Puertos cerrados desde el host (ambos deben fallar):
+Puertos cerrados desde el host (PowerShell, ambos deben dar `False`):
 
 ```powershell
 Test-NetConnection localhost -Port 5432
 Test-NetConnection localhost -Port 6379
 ```
 
-Si el host tiene su propio PostgreSQL o Redis instalado, ese puerto responderá: deténgalo antes de la prueba.
+Si el host tiene su propio PostgreSQL o Redis, detenerlo antes de la prueba.
 
 Persistencia (usar el número de pedido que imprimió la prueba):
 
@@ -57,7 +92,7 @@ docker compose up -d --wait
 docker compose exec api php scripts/e2e.php ver 1
 ```
 
-Reinicio automático (`docker compose kill` no sirve: cuenta como parada manual):
+Reinicio automático (`docker compose kill` cuenta como parada manual):
 
 ```bash
 docker compose exec api sh -c "kill 1"
@@ -65,16 +100,11 @@ docker compose ps
 docker inspect -f "{{.RestartCount}}" sigo-laravel-api-1
 ```
 
-Tamaño de imagen (una sola etapa con herramientas frente a la final):
-
-```bash
-docker build --target builder -t sigo-builder .
-docker images
-```
+La comparación de tamaño de imagen está en [docs/AUDITORIA.md](docs/AUDITORIA.md).
 
 ## Endpoints
 
-Cuentas: `admin@`, `recepcion@`, `mecanico@` + `autotech.test` o `pacifico.test`; clave `DEMO_PASSWORD`.
+Cuentas: `admin@`, `recepcion@` y `mecanico@` + `autotech.test` o `pacifico.test`; clave `DEMO_PASSWORD`.
 
 | Método | Ruta | Roles |
 |---|---|---|

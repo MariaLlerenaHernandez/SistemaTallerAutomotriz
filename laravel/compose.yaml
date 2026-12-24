@@ -2,7 +2,6 @@ name: sigo-laravel
 
 x-reinicio: &reinicio
   restart: unless-stopped
-  env_file: .env
 
 services:
   web:
@@ -21,6 +20,7 @@ services:
 
   api:
     <<: *reinicio
+    env_file: .env
     build: { context: ., target: runtime }
     image: sigo-laravel-app:local
     expose: ["9000"]
@@ -39,6 +39,7 @@ services:
 
   worker:
     <<: *reinicio
+    env_file: .env
     image: sigo-laravel-app:local
     pull_policy: never
     command: ["php", "artisan", "queue:work", "redis", "--tries=3", "--max-time=3600"]
@@ -72,6 +73,7 @@ services:
     image: redis:7-alpine
     command: ["sh", "-c", "exec docker-entrypoint.sh redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
     environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
       REDISCLI_AUTH: ${REDIS_PASSWORD:?}
     expose: ["6379"]
     networks: [interna]
