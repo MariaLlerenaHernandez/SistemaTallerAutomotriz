@@ -1,3 +1,5 @@
+> **Entrega U4 T1:** el backend Laravel con Docker Compose esta en la carpeta [laravel](laravel/). Ejecute los comandos dentro de ella. La version anterior en Go se conserva en la rama version-go.
+
 # SIGO-Taller · Sistema Integral de Gestión de Órdenes de Servicio Técnico de Vehículos
 
 Sistema web completo (**React 19 + TypeScript + Tailwind CSS 4 + Go 1.27 + PostgreSQL 16**), replicando la arquitectura, seguridad, reglas transaccionales y lógica de negocio de **SIGO-Dental** adaptadas al flujo de trabajo de un taller automotriz.
